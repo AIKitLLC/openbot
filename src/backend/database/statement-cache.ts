@@ -1,5 +1,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
+export const MAX_CACHED_STATEMENTS = 512;
+
 const caches = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
 
 export function cachedStatement(db: DatabaseSync, sql: string): StatementSync {
@@ -8,11 +10,18 @@ export function cachedStatement(db: DatabaseSync, sql: string): StatementSync {
     cache = new Map();
     caches.set(db, cache);
   }
-  let statement = cache.get(sql);
-  if (!statement) {
-    statement = db.prepare(sql);
-    cache.set(sql, statement);
+  const existing = cache.get(sql);
+  if (existing) {
+    cache.delete(sql);
+    cache.set(sql, existing);
+    return existing;
   }
+  const statement = db.prepare(sql);
+  if (cache.size >= MAX_CACHED_STATEMENTS) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(sql, statement);
   return statement;
 }
 
